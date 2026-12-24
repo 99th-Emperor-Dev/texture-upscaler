@@ -1,0 +1,14 @@
+# This PC's own settings and caches
+local.properties
+.gradle/
+.idea/
+.kotlin/
+/android/android/
+__pycache__/
+*.pyc
+.env
+*.jks
+*.keystore
+
+# Finished apps: attach these to a GitHub release instead
+/release/
