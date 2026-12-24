@@ -14,7 +14,7 @@ class Cancelled : Exception()
 class Result(val upscaled: Int, val copied: Int, val skipped: Int, val problems: List<String>)
 
 /** Upscales every image from a source into a sink. Everything else is copied as it is. */
-class Pipeline(private val style: Style, private val fast: Style, private val scale: Int) {
+class Pipeline(private val style: Style, private val fast: Style, private val scale: Int, private val small: Boolean) {
     @Volatile var cancelled = false
 
     private val unreadable = setOf("dds", "tif", "tiff")
@@ -144,7 +144,7 @@ class Pipeline(private val style: Style, private val fast: Style, private val sc
 
     private fun encode(handle: Long, w: Int, h: Int, alpha: Boolean, ext: String): ByteArray {
         val format = when (ext) { "tga" -> 1; "bmp" -> 2; "png" -> 0; else -> 3 }
-        val data = Native.encode(handle, format, alpha) ?: throw OutOfMemoryError()
+        val data = Native.encode(handle, format, alpha, small) ?: throw OutOfMemoryError()
         check(data.isNotEmpty()) { "A picture could not be saved" }
         if (format != 3) return data
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

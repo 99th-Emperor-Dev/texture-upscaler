@@ -19,7 +19,7 @@ object Native {
     external fun upscale(rgba: ByteArray, w: Int, h: Int, scale: Int, styleScales: IntArray, styleModels: Array<String>,
                          fastScales: IntArray, fastModels: Array<String>): Long
     /** format: 0 PNG, 1 TGA, 2 BMP, 3 raw RGBA */
-    external fun encode(handle: Long, format: Int, alpha: Boolean): ByteArray?
+    external fun encode(handle: Long, format: Int, alpha: Boolean, small: Boolean): ByteArray?
     external fun thumb(handle: Long, side: Int): IntArray
     external fun free(handle: Long)
 

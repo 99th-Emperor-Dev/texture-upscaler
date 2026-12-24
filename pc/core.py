@@ -38,9 +38,13 @@ class Cancelled(Exception):
     pass
 
 
-def auto_scale(console_height, target_height):
-    """Smallest whole multiple that reaches the target. Emulators want whole multiples."""
-    return max(1, math.ceil(target_height / console_height))
+def auto_scale(console_height, target_height, small=False):
+    """Smallest whole multiple that reaches the target. Emulators want whole multiples.
+
+    Smaller files use about 0.6 of it: a third of the pixels, and hard to tell apart in the game.
+    """
+    n = max(1, math.ceil(target_height / console_height))
+    return max(min(n, 2), (n * 6 + 5) // 10) if small else n
 
 
 # ---------------------------------------------------------------- engine
@@ -250,6 +254,19 @@ def small_picture(alpha, wraps):
     return bool(max(np.ptp(ys), np.ptp(xs)) < SMALL)
 
 
+def stacked(rgba):
+    """True when red, green and blue hold different pictures, as in fonts with three letters in one place.
+
+    Then the steps from pixel to pixel are strong in every colour, and have nothing to do with each other.
+    """
+    d = np.diff(rgba[..., :3].astype(np.float64), axis=1).reshape(-1, 3)
+    size = np.sqrt((d ** 2).mean(0)) if len(d) else np.zeros(3)
+    if size.min() < 40:
+        return False
+    a, b = [0, 0, 1], [1, 2, 2]
+    return bool((np.abs((d[:, a] * d[:, b]).mean(0)) < .35 * size[a] * size[b]).all())
+
+
 def restore_hidden(out, colour):
     """Put the original hidden colour back, except within 2 pixels of anything visible.
 
@@ -319,7 +336,8 @@ def upscale(rgba, scale, style_id, engine, check=lambda: None):
     lo, hi = int(alpha.min()), int(alpha.max())
     wrap = tiles_along(rgba, 0), tiles_along(rgba, 1)
     p, (h, w) = PAD * scale, alpha.shape
-    if small_picture(alpha, any(wrap)):
+    split = stacked(rgba)
+    if split or small_picture(alpha, any(wrap)):
         style = next(s for s in PRESETS["styles"] if s["id"] == "fast")
 
     def go(plane):
@@ -328,7 +346,10 @@ def upscale(rgba, scale, style_id, engine, check=lambda: None):
 
     plain = rgba[..., :3]
     grown = bleed(plain, alpha)
-    rgb = go(grown.astype(np.float32) / 255)
+    if split:                                      # each colour is a picture of its own
+        rgb = np.dstack([go(np.repeat(grown[..., c:c + 1], 3, 2).astype(np.float32) / 255).mean(-1) for c in range(3)])
+    else:
+        rgb = go(grown.astype(np.float32) / 255)
     out = np.empty((h * scale, w * scale, 4), np.uint8)
     out[..., :3] = np.clip(np.rint(rgb), 0, 255)
     if lo == hi:
@@ -353,12 +374,19 @@ def decode(data):
     return np.asarray(im.convert("RGBA")), has_alpha
 
 
-def encode(rgba, has_alpha, ext):
+# 128 shades of each colour instead of 256. Nobody sees it, and PNG files get about a third smaller.
+FEWER = np.array([(((v * 127 + 127) // 255) * 255 + 63) // 127 for v in range(256)], np.uint8)
+
+
+def encode(rgba, has_alpha, ext, small=False):
     fmt = KEEP_FORMAT.get(ext, "PNG")
+    small = small and fmt == "PNG"
+    if small:
+        rgba = np.dstack([FEWER[rgba[..., :3]], rgba[..., 3]])       # alpha stays exact
     im = Image.fromarray(rgba)
     if not has_alpha or fmt == "JPEG":
         im = im.convert("RGB")
-    opts = {"PNG": {"compress_level": 6}, "JPEG": {"quality": 95, "subsampling": 0},
+    opts = {"PNG": {"compress_level": 7 if small else 6}, "JPEG": {"quality": 95, "subsampling": 0},
             "WEBP": {"lossless": True, "exact": True}}.get(fmt, {})
     buf = io.BytesIO()
     im.save(buf, fmt, **opts)
@@ -386,7 +414,7 @@ def read_source(path, status=lambda s: None, stopped=lambda: False):
 
 
 def process(src, dst, scale, style_id, engine, progress=lambda *a: None,
-            cancel=threading.Event(), status=lambda s: None):
+            cancel=threading.Event(), status=lambda s: None, small=False):
     """Upscale every image in src into the zip dst. Everything else is copied as it is.
 
     progress(done, total, name, before, after). Returns a dict with counts and problems.
@@ -443,7 +471,7 @@ def process(src, dst, scale, style_id, engine, progress=lambda *a: None,
                             out_name = str(Path(name).with_suffix(".png")).replace("\\", "/")
                             if out_name.lower() in names:
                                 out_name = name + ".png"
-                        waiting.append((out_name, rgba, big, pool.submit(encode, big, has_alpha, ext)))
+                        waiting.append((out_name, rgba, big, pool.submit(encode, big, has_alpha, ext, small)))
                         result["upscaled"] += 1
                         flush(workers * 2)
                         continue

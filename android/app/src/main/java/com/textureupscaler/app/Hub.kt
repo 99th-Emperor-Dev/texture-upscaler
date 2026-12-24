@@ -98,7 +98,10 @@ object Hub {
         set(v) = prefs.edit().putString("device", v).apply()
     val targetIndex get() = prefs.getInt("target", presets.defaultTarget).coerceIn(presets.targets.indices)
     val scaleIndex get() = prefs.getInt("scale", 0).coerceIn(scales.indices)
-    fun factor(c: Console) = scales[scaleIndex].takeIf { it > 0 } ?: Presets.autoScale(c.height, presets.targets[targetIndex].height)
+    var small: Boolean
+        get() = prefs.getBoolean("small", false)
+        set(v) = prefs.edit().putBoolean("small", v).apply()
+    fun factor(c: Console) = scales[scaleIndex].takeIf { it > 0 } ?: Presets.autoScale(c.height, presets.targets[targetIndex].height, small)
     fun styleOf(c: Console) = presets.style(prefs.getString("style:${c.id}", null)?.takeIf { s -> presets.styles.any { it.id == s } } ?: c.style)
     fun setStyle(c: Console, s: Style) = prefs.edit().putString("style:${c.id}", s.id).apply()
 
@@ -167,6 +170,7 @@ object Hub {
     private fun run(i: Intent) {
         if (busy) return
         i.setClass(ctx, UpscaleService::class.java)
+        i.putExtra("small", small)
         if (!i.hasExtra("device")) i.putExtra("device", device)
         current = System.nanoTime().toString()
         @Suppress("DEPRECATION")

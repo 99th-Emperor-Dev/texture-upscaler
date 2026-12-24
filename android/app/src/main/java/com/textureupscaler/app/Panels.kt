@@ -315,7 +315,7 @@ class GamesPanel(ctx: Context) : Panel(ctx) {
             if (dumped == 0) return
         }
         val size = text(13f, "", DIM)
-        fun say() { size.text = "Each texture becomes ${Hub.factor(c)}x wider and taller." }
+        fun say() { size.text = "Each texture becomes ${Hub.factor(c)}x wider and taller." + if (Hub.small) " Smaller files is on." else "" }
         val s = area.spinner("Texture style", Hub.presets.styles.map { it.name }, Hub.presets.styles.indexOf(Hub.styleOf(c))) { Hub.setStyle(c, Hub.presets.styles[it]) }
         say()
         area.add(size, 2)
@@ -366,6 +366,8 @@ class GamesPanel(ctx: Context) : Panel(ctx) {
         head("Quality")
         val target = col.spinner("Games are shown at", p.targets.map { it.name }, Hub.targetIndex) { Hub.prefs.edit().putInt("target", it).apply() }
         val amount = col.spinner("Upscale amount", Hub.scales.map { if (it == 0) "Auto" else "${it}x" }, Hub.scaleIndex) { Hub.prefs.edit().putInt("scale", it).apply() }
+        val size = col.spinner("File size", listOf("Best quality", "Smaller files"), if (Hub.small) 1 else 0) { Hub.small = it == 1 }
+        col.add(text(13f, "Smaller files take about a third of the space and memory. On Auto, the upscale amount is lower too, so textures are slightly softer up close.", DIM), 2)
 
         head("Processor")
         val dev = col.spinner("Run on", Hub.devices.map { it.second }, Hub.devices.indexOfFirst { it.first == Hub.device }.coerceAtLeast(0)) {
@@ -373,7 +375,7 @@ class GamesPanel(ctx: Context) : Panel(ctx) {
         }
         val fastest = button("Test all and use the fastest") { Hub.startTests() }
         col.add(fastest)
-        locks = listOf(target, amount, dev, fastest)
+        locks = listOf(target, amount, size, dev, fastest)
         if (Drivers.supported) {
             val add = button("Add Adreno driver") { host?.pickDriver() }
             val r = if (Hub.device.startsWith("driver:")) row(add, button("Remove driver") { host?.removeDriver() }) else row(add)

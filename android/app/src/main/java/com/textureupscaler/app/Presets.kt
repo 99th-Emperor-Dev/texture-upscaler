@@ -26,7 +26,10 @@ class Presets(ctx: Context) {
     private fun <T> JSONArray.map(f: (JSONObject) -> T) = (0 until length()).map { f(getJSONObject(it)) }
 
     companion object {
-        /** Smallest whole multiple that reaches the target. */
-        fun autoScale(console: Int, target: Int) = maxOf(1, (target + console - 1) / console)
+        /** Smallest whole multiple that reaches the target, or about 0.6 of it for smaller files. */
+        fun autoScale(console: Int, target: Int, small: Boolean): Int {
+            val n = maxOf(1, (target + console - 1) / console)
+            return if (small) maxOf(minOf(n, 2), (n * 6 + 5) / 10) else n
+        }
     }
 }

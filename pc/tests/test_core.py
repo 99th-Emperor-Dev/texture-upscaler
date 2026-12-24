@@ -132,6 +132,30 @@ class T(unittest.TestCase):
         self.assertTrue((r[60:] == 0).all())                               # flat side sharp
         self.assertGreater(len(np.unique(r)), 6)                           # slanted side smooth
 
+    def test_stacked_letters(self):
+        """Fonts can hold a different letter in red, green and blue: they must not mix."""
+        a = np.full((96, 96, 4), 255, np.uint8)
+        a[..., :3] = (rng.random((24, 24, 3)) > .5).repeat(4, 0).repeat(4, 1) * 255
+        self.assertTrue(core.stacked(a)); self.assertFalse(core.stacked(smooth(96, 96)))
+        self.assertFalse(core.stacked(np.dstack([a[..., 0]] * 3 + [a[..., 3]])))
+        r = self.up(a, 3, "anime")
+        for c in range(3):
+            one = np.dstack([a[..., c]] * 3 + [a[..., 3]])
+            alone = self.up(one, 3, "fast")[..., :3]
+            whole = ((alone > 0) & (alone < 255)).all(-1)        # averages differ where a value was cut off at 0 or 255
+            self.assertGreater(whole.sum(), 1000)
+            self.assertLessEqual(np.abs(r[..., c].astype(int) - alone.mean(-1))[whole].max(), 1)
+
+    def test_smaller_files(self):
+        a = smooth(96, 96); a[:20, :20, 3] = 0; a[30:40, 30:40, 3] = 77
+        big, less = (core.encode(a, True, ".png", s) for s in (False, True))
+        x, y = (np.asarray(Image.open(io.BytesIO(d))).astype(int) for d in (big, less))
+        self.assertTrue((x == a).all()); self.assertTrue((y[..., 3] == a[..., 3]).all())
+        self.assertLessEqual(np.abs(x - y).max(), 1); self.assertLess(len(less), len(big) * .85)
+        self.assertEqual((core.FEWER[0], core.FEWER[255]), (0, 255))
+        self.assertEqual([core.auto_scale(h, 1080, True) for h in (192, 240, 272, 448, 1080)], [4, 3, 2, 2, 1])
+        self.assertEqual(core.encode(a, True, ".webp", True), core.encode(a, True, ".webp"))
+
     def test_hidden_picture_kept(self):
         a = smooth(32, 32); a[:, :16, 3] = 0
         self.assertIs(core.bleed(a[..., :3], a[..., 3]).dtype, a.dtype)     # untouched

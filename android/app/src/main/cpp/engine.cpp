@@ -116,15 +116,18 @@ bool Engine::upscale(Rgba &t, int s, const Models &style, const Models &fast, Rg
         return true;
     }
     bool wy = tilesAlong(t, true), wx = tilesAlong(t, false);
-    const Models &models = smallPicture(t, wy || wx) ? fast : style;
+    const bool split = stacked(t);                           // each colour is a picture of its own
+    const Models &models = split || smallPicture(t, wy || wx) ? fast : style;
     std::vector<uint8_t> alpha((size_t)t.w * t.h);
     for (size_t i = 0; i < alpha.size(); i++) alpha[i] = t.d[i * 4 + 3];
     uint8_t hidden[3];
     bool grown = bleed(t, hidden);
-    for (int part = 0; part < (lo == hi ? 1 : 2); part++) {
+    const int colours = split ? 3 : 1;                       // passes for the colours, then one for alpha
+    for (int pass = 0; pass < colours + (lo == hi ? 0 : 1); pass++) {
+        const bool part = pass == colours;
         Img in(t.w, t.h), big;
         for (size_t i = 0; i < alpha.size(); i++)
-            for (int c = 0; c < 3; c++) in.d[i * 3 + c] = (part ? alpha[i] : t.d[i * 4 + c]) / 255.f;
+            for (int c = 0; c < 3; c++) in.d[i * 3 + c] = (part ? alpha[i] : t.d[i * 4 + (split ? pass : c)]) / 255.f;
         if (!ai(padTexture(in, wy, wx), s, models, fast, big)) return false;
         std::vector<uint8_t> least, most;                    // solid parts stay solid, empty parts empty
         if (part) alphaRange(alpha, t.w, t.h, least, most);
@@ -134,6 +137,7 @@ bool Engine::upscale(Rgba &t, int s, const Models &style, const Models &fast, Rg
                 const float *p = big.at(x + PAD * s, y + PAD * s);
                 uint8_t *q = &out.d[((size_t)y * out.w + x) * 4];
                 if (part) q[3] = (uint8_t)std::clamp((int)std::lrint((p[0] + p[1] + p[2]) * 85.f), (int)least[i], (int)most[i]);
+                else if (split) q[pass] = (uint8_t)std::clamp((int)std::lrint((p[0] + p[1] + p[2]) * 85.f), 0, 255);
                 else for (int c = 0; c < 3; c++) q[c] = (uint8_t)std::clamp((int)std::lrint(p[c] * 255.f), 0, 255);
             }
     }

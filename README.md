@@ -28,6 +28,10 @@ The upscale amount is the smallest whole multiple of the console's picture heigh
 the target. For 1080p: DS 6x, 3DS 5x, PS1 5x, N64 5x, PSP 4x, PS2 3x, GameCube 3x, Wii 3x.
 Set it yourself with **Upscale amount**.
 
+**File size:** on Auto, *Smaller files* makes packs about a third of the size, which also saves memory while playing.
+It picks a lower amount (3DS 3x instead of 5x at 1080p), drops colour differences
+too small to see, and compresses harder. An amount you set yourself is kept. On Android it is in Settings.
+
 **Styles:** Realistic is the best for most 3D games. Anime suits cel-shaded games. Fast is much
 quicker and slightly softer. Pixel art keeps hard pixels and uses no AI (default for 2D consoles).
 

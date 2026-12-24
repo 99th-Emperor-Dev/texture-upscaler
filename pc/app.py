@@ -91,31 +91,35 @@ class App:
         self.scale = combo(4, 1, "Upscale amount", ["Auto"] + [f"{n}x" for n in (2, 3, 4, 5, 6, 8, 10, 12)], 0, self.update_scale)
         self.gpus = core.list_gpus()
         self.device = combo(5, 0, "Run on", ["Auto (fastest)"] + [n for _, n in self.gpus] + ["CPU"], 0)
-        self.info = ttk.Label(f, style="Dim.TLabel", wraplength=310, justify="left")
-        self.info.grid(row=5, column=1, sticky="sw", padx=(8, 0), pady=8)
+        self.size = combo(5, 1, "File size", ["Best quality", "Smaller files"], 0, self.update_scale)
+        self.info = ttk.Label(f, style="Dim.TLabel", wraplength=660, justify="left")
+        self.info.grid(row=6, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         self.go = ttk.Button(f, text="Upscale", style="Go.TButton", command=self.start)
-        self.go.grid(row=6, column=0, sticky="ew", padx=(0, 8), pady=(12, 8))
+        self.go.grid(row=7, column=0, sticky="ew", padx=(0, 8), pady=(12, 8))
         self.show = ttk.Button(f, text="Show output file", command=self.reveal, state="disabled")
-        self.show.grid(row=6, column=1, sticky="ew", padx=(8, 0), pady=(12, 8))
+        self.show.grid(row=7, column=1, sticky="ew", padx=(8, 0), pady=(12, 8))
         self.bar = ttk.Progressbar(f)
-        self.bar.grid(row=7, column=0, columnspan=2, sticky="ew")
+        self.bar.grid(row=8, column=0, columnspan=2, sticky="ew")
         self.status = ttk.Label(f, text="Ready", wraplength=660, justify="left")
-        self.status.grid(row=8, column=0, columnspan=2, sticky="w", pady=6)
+        self.status.grid(row=9, column=0, columnspan=2, sticky="w", pady=6)
 
         self.before, self.after = (tk.Label(f, bg=BG, fg=DIM, compound="bottom", font=("Segoe UI", 9)) for _ in "ab")
-        self.before.grid(row=9, column=0)
-        self.after.grid(row=9, column=1)
-        f.rowconfigure(9, weight=1, minsize=230)
+        self.before.grid(row=10, column=0)
+        self.after.grid(row=10, column=1)
+        f.rowconfigure(10, weight=1, minsize=230)
 
     # ---- choices
     def pick(self, combo, key):
         return P[key][combo.current()]
 
+    def small(self):
+        return self.size.current() == 1
+
     def get_scale(self):
         if self.scale.current() == 0:
             return core.auto_scale(self.pick(self.console, "consoles")["height"],
-                                   self.pick(self.target, "targets")["height"])
+                                   self.pick(self.target, "targets")["height"], self.small())
         return int(self.scale.get()[:-1])
 
     def console_changed(self):
@@ -125,7 +129,7 @@ class App:
 
     def update_scale(self):
         n = self.get_scale()
-        self.info["text"] = f"Each texture becomes {n}x wider and taller.\n64x64 becomes {64 * n}x{64 * n}."
+        self.info["text"] = f"Each texture becomes {n}x wider and taller: 64x64 becomes {64 * n}x{64 * n}."
 
     def choose_zip(self):
         if not self.running():
@@ -175,17 +179,17 @@ class App:
         self.controls(False)
         self.bar.configure(value=0, maximum=1)
         self.worker = threading.Thread(target=self.job, daemon=True, args=(
-            self.src, self.dst, scale, self.pick(self.style, "styles")["id"], device))
+            self.src, self.dst, scale, self.pick(self.style, "styles")["id"], device, self.small()))
         self.worker.start()
 
     def controls(self, on):
-        for c in (self.console, self.target, self.style, self.scale, self.device):
+        for c in (self.console, self.target, self.style, self.scale, self.device, self.size):
             c["state"] = "readonly" if on else "disabled"
         self.folder_btn["state"] = "normal" if on else "disabled"
         self.show["state"] = "normal" if on and self.dst and self.dst.exists() else "disabled"
         self.go.configure(text="Upscale" if on else "Cancel", state="normal")
 
-    def job(self, src, dst, scale, style, device):
+    def job(self, src, dst, scale, style, device, small):
         try:
             if style != "pixel" and self.engine_key != device:
                 self.q.put(("status", "Finding the fastest processor..."))
@@ -200,7 +204,7 @@ class App:
                     pics = [self.thumb(before, True), self.thumb(after, False)]
                 self.q.put(("progress", done, total, name, time.time() - t0, pics))
 
-            r = core.process(src, dst, scale, style, self.engine, progress, self.cancel, lambda s: self.q.put(("status", s)))
+            r = core.process(src, dst, scale, style, self.engine, progress, self.cancel, lambda s: self.q.put(("status", s)), small)
             r["rom"] = src.suffix.lower() in core.rom.EXTS
             self.q.put(("done", r, time.time() - t0))
         except core.Cancelled:
@@ -289,14 +293,15 @@ def main():
 
 
 def cli(args):
-    """--cli in.zip out.zip console [target] [style] [auto|cpu|gpu number]"""
+    """--cli in.zip out.zip console [target] [style] [auto|cpu|gpu number] [small]"""
     src, dst, console, *rest = args
-    target, style, device = (rest + [None] * 3)[:3]
+    target, style, device, size = (rest + [None] * 4)[:4]
+    small = size == "small"
     c = next(c for c in P["consoles"] if c["id"] == console)
     t = next(t for t in P["targets"] if t["name"] == (target or P["default_target"]))
     device = {"auto": "auto", None: "auto", "cpu": -1}.get(device, device)
     engine = core.pick_engine(device if device == "auto" else int(device), print)
-    r = core.process(src, dst, core.auto_scale(c["height"], t["height"]), style or c["style"], engine)
+    r = core.process(src, dst, core.auto_scale(c["height"], t["height"], small), style or c["style"], engine, small=small)
     print(r)
     core.shutdown(engine)
 

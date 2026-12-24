@@ -22,6 +22,7 @@ struct Rgba {
 constexpr int SMALL = 64; // must match pc/core.py
 
 bool smallPicture(const Rgba &t, bool wraps);
+bool stacked(const Rgba &t);
 bool tilesAlong(const Rgba &t, bool vertical);
 bool bleed(Rgba &t, uint8_t hidden[3]);
 void restoreHidden(Rgba &t, const uint8_t hidden[3]);
@@ -30,6 +31,6 @@ void alphaRange(const std::vector<uint8_t> &a, int w, int h,
 Img padTexture(const Img &s, bool wrapY, bool wrapX);
 Img resize(const Img &s, int w, int h, bool lanczos);
 void matchColour(Img &out, const Img &src, int scale);
-std::vector<uint8_t> encodePng(const Rgba &t, bool alpha);
+std::vector<uint8_t> encodePng(const Rgba &t, bool alpha, bool small = false);
 std::vector<uint8_t> encodeTga(const Rgba &t, bool alpha);
 std::vector<uint8_t> encodeBmp(const Rgba &t, bool alpha);

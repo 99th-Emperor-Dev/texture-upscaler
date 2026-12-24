@@ -128,7 +128,8 @@ class UpscaleService : Service() {
                 return
             }
             val scale = i.getIntExtra("scale", 2)
-            val p = Pipeline(style, presets.style("fast"), scale)
+            val small = i.getBooleanExtra("small", false)
+            val p = Pipeline(style, presets.style("fast"), scale, small)
             pipeline = p
             if (stop) throw Cancelled()
             val input = i.getParcelableExtra<Uri>("input")
@@ -175,7 +176,7 @@ class UpscaleService : Service() {
                 var total = source.count { p.cancelled }
                 if (p.cancelled) throw Cancelled()
                 val sink = when {
-                    root != null && output == null -> EmulatorSink(root, emulator, gameId!!, title ?: gameId, "$scale ${style.id}", i.getBooleanExtra("replace", false))
+                    root != null && output == null -> EmulatorSink(root, emulator, gameId!!, title ?: gameId, "$scale ${style.id}" + if (small) " small" else "", i.getBooleanExtra("replace", false))
                     gameId != null -> ZipSink(this, output!!, "$gameId/").also { it.put("pack.json", EmulatorSink.pack(title ?: gameId), false) }
                     else -> ZipSink(this, output!!)
                 }

@@ -233,12 +233,30 @@ static void chunk(std::vector<uint8_t> &o, const char *type, const uint8_t *p, s
     be32(o, (uint32_t)crc32(0, &o[at], (uInt)(n + 4)));
 }
 
-std::vector<uint8_t> encodePng(const Rgba &t, bool alpha) {
+// True when red, green and blue hold different pictures, as in fonts with three letters in one place.
+bool stacked(const Rgba &t) {
+    double s[3] = {}, m[3] = {}, n = (double)t.h * (t.w - 1);
+    for (int y = 0; y < t.h; y++)
+        for (int x = 1; x < t.w; x++) {
+            const uint8_t *q = &t.d[((size_t)y * t.w + x) * 4];
+            double d[3];
+            for (int c = 0; c < 3; c++) { d[c] = (double)q[c] - q[c - 4]; s[c] += d[c] * d[c]; }
+            m[0] += d[0] * d[1]; m[1] += d[0] * d[2]; m[2] += d[1] * d[2];
+        }
+    if (n < 1) return false;
+    for (double &v : s) { v = std::sqrt(v / n); if (v < 40) return false; }
+    return std::abs(m[0] / n) < .35 * s[0] * s[1] && std::abs(m[1] / n) < .35 * s[0] * s[2] && std::abs(m[2] / n) < .35 * s[1] * s[2];
+}
+
+std::vector<uint8_t> encodePng(const Rgba &t, bool alpha, bool small) {
+    uint8_t fewer[256];                                 // 128 shades, as in core.py: alpha stays exact
+    for (int v = 0; v < 256; v++) fewer[v] = (uint8_t)(((v * 127 + 127) / 255 * 255 + 63) / 127);
     const int bpp = alpha ? 4 : 3;
     const size_t row = (size_t)t.w * bpp;
     std::vector<uint8_t> raw((row + 1) * t.h), cur(row), prev(row), test(row);
     for (int y = 0; y < t.h; y++) {
         for (int x = 0; x < t.w; x++) memcpy(&cur[(size_t)x * bpp], &t.d[((size_t)y * t.w + x) * 4], bpp);
+        if (small) for (size_t i = 0; i < row; i++) if (i % bpp != 3) cur[i] = fewer[cur[i]];
         long best = -1;
         uint8_t *dst = &raw[(row + 1) * y];
         for (int f : {1, 2, 4}) {                       // Sub, Up, Paeth: keep the smallest
@@ -264,7 +282,7 @@ std::vector<uint8_t> encodePng(const Rgba &t, bool alpha) {
     }
     uLongf n = compressBound(raw.size());
     std::vector<uint8_t> z(n);
-    if (compress2(z.data(), &n, raw.data(), raw.size(), 5) != Z_OK) return {};
+    if (compress2(z.data(), &n, raw.data(), raw.size(), small ? 7 : 5) != Z_OK) return {};
     std::vector<uint8_t> o = {0x89, 'P', 'N', 'G', 13, 10, 26, 10}, h;
     be32(h, t.w);
     be32(h, t.h);

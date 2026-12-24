@@ -48,10 +48,10 @@ FN(jlong, upscale)(JNIEnv *e, jobject, jbyteArray rgba, jint w, jint h, jint sca
     if (!engine.upscale(in, scale, models(e, sk, sv), models(e, fk, fv), *out)) { delete out; return 0; }
     return (jlong)out;
 }
-FN(jbyteArray, encode)(JNIEnv *e, jobject, jlong p, jint format, jboolean alpha) {
+FN(jbyteArray, encode)(JNIEnv *e, jobject, jlong p, jint format, jboolean alpha, jboolean small) {
     auto &t = *(Rgba *)p;
     if (format == 3) return bytes(e, t.d.data(), t.d.size());
-    auto o = format == 0 ? encodePng(t, alpha) : format == 1 ? encodeTga(t, alpha) : encodeBmp(t, alpha);
+    auto o = format == 0 ? encodePng(t, alpha, small) : format == 1 ? encodeTga(t, alpha) : encodeBmp(t, alpha);
     return bytes(e, o.data(), o.size());
 }
 // Small preview, averaged down to fit in side x side. Returns w, h, then ARGB pixels.
