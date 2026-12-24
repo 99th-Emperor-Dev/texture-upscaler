@@ -58,8 +58,8 @@ emulator records the textures: open the game's page, turn on recording, play for
 
 3DS games must be decrypted (.3ds, .cci, .cxi, .cia, .app, or Azahar's compressed .zcci, .zcxi, .zcia). Textures packed in a format the app does not
 know are missed. Against three existing packs it found 99%, 87% and 67% of their textures.
-Recognised disc files: .iso, .bin, .img, .cso, .gcm, .rvz, .wia, .wbfs, .ciso, .chd. DS and GBA games are listed
-too, greyed out: none of these emulators loads texture packs for them.
+Recognised disc files: .iso, .bin, .img, .cso, .gcm, .rvz, .wia, .wbfs, .ciso, .chd. DS and GBA games are not
+listed: none of these emulators loads texture packs for them.
 
 If a game has no folder in the emulator yet, it is made when you upscale that game. Nothing is made or moved
 when no textures are found.

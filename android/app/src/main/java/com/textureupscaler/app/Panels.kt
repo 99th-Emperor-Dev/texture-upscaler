@@ -168,7 +168,7 @@ class GamesPanel(ctx: Context) : Panel(ctx) {
         // Rebuild only when the page really differs, so progress updates do not disturb scrolling.
         val now = when (page) {
             Page.GRID -> "grid ${Hub.scanning} ${Hub.unknown} ${Hub.links.games} ${Hub.games.map { it.key + it.name }.hashCode()}"
-            Page.GAME -> "game ${Hub.selected!!.key} ${Hub.selected!!.system.let { s -> if (Emulator.has(s)) Hub.links.tree(Emulator.of(s)) else null }} ${Hub.busy}"
+            Page.GAME -> "game ${Hub.selected!!.key} ${Hub.links.tree(Emulator.of(Hub.selected!!.system))} ${Hub.busy}"
             Page.ZIP -> "zip ${host?.zip}"
             Page.SETTINGS -> "set ${Hub.devices} ${Hub.device} ${Hub.links.games} ${Emulator.all.map { Hub.links.tree(it) }} ${host?.screens}"
         }
@@ -248,9 +248,7 @@ class GamesPanel(ctx: Context) : Panel(ctx) {
             (art.getChildAt(0) as ImageView).show(pic, g.system != "3ds")
             (art.getChildAt(1) as TextView).text = if (pic == null) g.name.split(' ', '-').filter { it.isNotEmpty() }.take(3).joinToString("") { it.take(1).uppercase() } else ""
             (v.getChildAt(1) as TextView).text = g.name
-            val packs = Emulator.has(g.system)
-            (v.getChildAt(2) as TextView).text = Hub.presets.console(g.system).name + if (packs) "" else ", no packs"
-            v.alpha = if (packs) 1f else .55f
+            (v.getChildAt(2) as TextView).text = Hub.presets.console(g.system).name
             return v
         }
     }
@@ -259,11 +257,6 @@ class GamesPanel(ctx: Context) : Panel(ctx) {
     private fun game(g: Game) {
         val col = page(g.name)
         val c = Hub.presets.console(g.system)
-        if (!Emulator.has(g.system)) {
-            col.add(text(13f, c.name, DIM), 4)
-            col.add(text(15f, "Texture packs cannot be installed for ${c.name} games: none of the emulators this app works with loads them for this console."), 14)
-            return
-        }
         val e = Emulator.of(g.system)
         val tree = Hub.links.tree(e)
         col.add(text(13f, "${c.name}, ${g.id}", DIM), 4)

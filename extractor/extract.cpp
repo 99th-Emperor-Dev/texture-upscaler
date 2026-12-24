@@ -411,6 +411,59 @@ bool grezzo(const View &v, std::vector<u8> &o) {          // "LzS\x01", used by 
     return o.size() == n;
 }
 
+/** Level-5 (Inazuma Eleven, Yo-kai Watch): the size and kind share one number, then Nintendo's usual methods. */
+bool level5(const View &v, std::vector<u8> &o) {
+    u32 kind = v.w(0) & 7;
+    u64 n = v.w(0) >> 3, i = 4;
+    if (n > 16u << 20 || v.n < 4) return false;
+    o.clear(); o.reserve(n);
+    if (kind == 0) {
+        if (!v.has(4, n)) return false;
+        o.assign(v.p + 4, v.p + 4 + n);
+    } else if (kind == 1) {                              // LZ
+        while (o.size() < n) {
+            if (i >= v.n) return false;
+            int flags = v.b(i++);
+            for (int k = 7; k >= 0 && o.size() < n; k--) {
+                if (!(flags >> k & 1)) { if (i >= v.n) return false; o.push_back(v.p[i++]); continue; }
+                if (!v.has(i, 2)) return false;
+                u32 a = v.b(i++), b = v.b(i++), len = (a >> 4) + 3, dist = ((a & 15) << 8 | b) + 1;
+                if (dist > o.size()) return false;
+                for (; len && o.size() < n; len--) o.push_back(o[o.size() - dist]);
+            }
+        }
+    } else if (kind == 2 || kind == 3) {                 // Huffman, 4 or 8 bits at a time
+        const u64 tree = i, root = i + 1;
+        i += (v.b(i) + 1ull) * 2;
+        u64 node = root;
+        int half = -1;
+        while (o.size() < n) {
+            if (!v.has(i, 4)) return false;
+            u32 bits = v.w(i);
+            i += 4;
+            for (int k = 31; k >= 0 && o.size() < n; k--) {
+                int bit = bits >> k & 1, at = v.b(node);
+                u64 next = tree + ((node - tree) & ~1ull) + (at & 63) * 2 + 2 + bit;
+                if (!(at >> (7 - bit) & 1)) { node = next; continue; }
+                node = root;
+                int c = v.b(next);
+                if (kind == 3) o.push_back((u8)c);
+                else if (half < 0) half = c & 15;
+                else { o.push_back((u8)(half | c << 4)); half = -1; }
+            }
+        }
+    } else if (kind == 4) {                              // repeated bytes
+        while (o.size() < n) {
+            if (i >= v.n) return false;
+            int c = v.b(i++), len = (c & 127) + (c & 128 ? 3 : 1);
+            if (!v.has(i, c & 128 ? 1 : len)) return false;
+            for (int k = 0; k < len && o.size() < n; k++) o.push_back(v.p[c & 128 ? i : i + k]);
+            i += c & 128 ? 1 : len;
+        }
+    } else return false;
+    return true;
+}
+
 /**
  * Unpacks the zlib stream at a position. Returns how many bytes it took up, or 0 when it is not one.
  * Some games leave out its end and checksum, but keep the unpacked size in front of it.
@@ -553,6 +606,28 @@ struct Finder {
         for (u32 i = 0; i < n; i++) emit(v.h(t + 0x18), v.h(t + 0x1A), v.h(t + 0x12) & 0x7FFF, v.from(data + (u64)size * i));
     }
 
+    void imgc(const View &v) {                            // Level-5: a list of 8x8 tiles, each stored once. The game keeps pictures sideways
+        static const int M[] = {RGBA8, RGBA4, RGB5A1, RGB8, RGB565, NONE, NONE, NONE, NONE, NONE, IA8, RG8, I8, I4, A8, A4};
+        int k = v.b(10), f = k < 16 ? M[k] : k == 0x1B ? ETC1 : k == 0x1C ? ETC1A4 : NONE, w = v.h(16), h = v.h(18);
+        if (f == NONE || !w || !h || w > 1024 || h > 1024) return;
+        u64 at = v.w(0x1C), len = v.w(0x38);
+        std::vector<u8> list, tiles;
+        if (!level5(v.sub(at, len), list) || !level5(v.sub(at + len, v.w(0x3C)), tiles)) return;
+        auto pow2 = [](int x) { int r = 8; while (r < x) r *= 2; return r; };
+        int W = pow2(w), H = pow2(h), across = (w + 7) / 8, down = (h + 7) / 8;
+        size_t size = BPP[f] * 8;
+        std::vector<u8> out((size_t)W * H * BPP[f] / 8);
+        const View l{list.data(), list.size()};
+        for (int y = 0; y < down; y++)
+            for (int x = 0; x < across; x++) {
+                u64 e = ((u64)y * across + x) * 2;
+                size_t from = l.h(e) * size;                  // 0xFFFF is an empty tile
+                if (l.has(e, 2) && l.h(e) != 0xFFFF && from + size <= tiles.size())
+                    memcpy(&out[((size_t)x * (H / 8) + y) * size], &tiles[from], size);
+            }
+        emit(H, W, f, {out.data(), out.size()});
+    }
+
     void gameFreak(const View &v) {
         int f = NONE;
         switch (v.h(0x6C)) {
@@ -651,6 +726,7 @@ struct Finder {
             case 0x00484342: bch(v.from(o)); break;                         // BCH
             case 0x4D494C43: layoutImage(v, o, false); break;               // CLIM
             case 0x4D494C46: layoutImage(v, o, true); break;                // FLIM
+            case 0x43474D49: if (v.w(o + 4) == 0x3030) imgc(v.from(o)); break; // IMGC
             case 0x0938A2E5:                                                // Ben 10: full-screen pictures
                 if (v.w(o + 4) == 1) emit((int)v.w(o + 8), (int)v.w(o + 12), RGB5A1, v.from(o + 128));
                 break;

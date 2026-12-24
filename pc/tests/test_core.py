@@ -255,6 +255,32 @@ class T(unittest.TestCase):
         (d / "m.cxi").write_bytes(top + body)
         core.process(d / "m.cxi", d / "mm.zip", 2, "pixel", None)
         with zipfile.ZipFile(d / "mm.zip") as z: self.assertTrue([n for n in z.namelist() if "tex1_16x8_" in n and "_4_mip0" in n])
+        # Level-5 (Inazuma Eleven): 8x8 tiles stored once each, an empty one, and the picture kept sideways.
+        def game(blob):
+            info = struct.pack("<IIQQII", 0, 0xFFFFFFFF, 0, len(blob), 0xFFFFFFFF, 2) + "a".encode("utf-16le") + bytes(2)
+            body = bytearray(0x1000); body[:4] = b"IVFC"; struct.pack_into("<I", body, 0x4C, 12)
+            top3 = bytearray(l3); struct.pack_into("<III", top3, 0x1C, 0x28, len(info), 0x28 + len(info))
+            body += top3 + info + blob; body += bytes(-len(body) % 0x200)
+            top = bytearray(head); struct.pack_into("<I", top, 0x1B4, len(body) // 0x200)
+            return bytes(top + body)
+        size = lambda n, kind: struct.pack("<I", n << 3 | kind)
+        tiles = b"".join(struct.pack("<H", v) * 64 for v in (0xF00F, 0x0F0F, 0x00FF))         # red, green, blue in RGBA4
+        order = struct.pack("<6h", 0, 1, 2, -1, 1, 0)                                         # 20x16: three across, two down
+        def lz(b): return size(len(b), 1) + b"".join(b"\0" + b[k:k + 8] for k in range(0, len(b), 8))
+        def rle(b): return size(len(b), 4) + b"".join(bytes([len(b[k:k + 128]) - 1]) + b[k:k + 128] for k in range(0, len(b), 128))
+        seen = set()
+        for first, second in ((lambda b: size(len(b), 0) + b, lz), (rle, rle), (lz, rle)):
+            x, y = first(order), second(tiles); x += bytes(-len(x) % 4)
+            im = bytearray(0x48); im[:4] = b"IMGC"; struct.pack_into("<HHHBBBBHHH", im, 4, 0x3030, 0, 0x30, 1, 1, 1, 16, 128, 20, 16)
+            struct.pack_into("<I", im, 0x1C, 0x48); struct.pack_into("<III", im, 0x34, len(x), len(x), len(y))
+            (d / "l.cxi").write_bytes(game(bytes(im) + x + y + bytes(64)))
+            core.process(d / "l.cxi", d / "l.zip", 1, "pixel", None)
+            with zipfile.ZipFile(d / "l.zip") as z:
+                n = next(n for n in z.namelist() if "tex1_16x32_" in n and "_4_mip0" in n); seen.add(n)
+                q = np.asarray(Image.open(io.BytesIO(z.read(n))).convert("RGBA"))[4::8, 4::8]
+        R, G, B, E = (255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255), (0, 0, 0, 0)
+        self.assertEqual([[tuple(int(v) for v in c) for c in row] for row in q], [[R, E], [G, G], [B, R], [E, E]])
+        self.assertEqual(len(seen), 1)
         fuzz = bytearray(head + romfs)
         for k in range(300):
             b = bytearray(fuzz); 

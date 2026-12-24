@@ -18,17 +18,17 @@ class Game(val system: String, val id: String, val name: String, val file: Uri?,
     val key get() = "$system:$id"
 }
 
-/** Finds games in the user's folders and works out the ID their emulator uses. */
+/** Finds games in the user's folders and works out the ID their emulator uses. Only consoles with texture packs: no DS or GBA. */
 class Library(private val ctx: Context) {
     private val index = File(ctx.filesDir, "library.json")
     private val icons = File(ctx.filesDir, "icons").apply { mkdirs() }
     private val types = setOf("3ds", "cci", "cxi", "app", "cia", "iso", "gcm", "rvz", "wia", "wbfs", "ciso", "cso", "bin", "img",
-        "zcci", "zcxi", "zcia", "chd", "nds", "gba")
+        "zcci", "zcxi", "zcia", "chd")
     private val threeDs = setOf("3ds", "cci", "cxi", "app", "cia", "zcci", "zcxi", "zcia")
 
     fun saved(): List<Game> = runCatching {
         val a = JSONArray(index.readText())
-        (0 until a.length()).map { game(a.getJSONObject(it)) }
+        (0 until a.length()).map { game(a.getJSONObject(it)) }.filter { Emulator.has(it.system) }      // older lists had DS and GBA
     }.getOrDefault(emptyList())
 
     private fun game(o: JSONObject) = Game(o.getString("system"), o.getString("id"), o.getString("name"),
@@ -59,7 +59,7 @@ class Library(private val ctx: Context) {
                 found.putIfAbsent(g.key, g)
             }
         }
-        val list = found.values.sortedWith(compareBy({ !Emulator.has(it.system) }, { it.name.lowercase() }))
+        val list = found.values.sortedBy { it.name.lowercase() }
         val json = JSONArray()
         for (g in list) json.put(JSONObject().put("system", g.system).put("id", g.id).put("name", g.name).put("file", g.file?.toString() ?: ""))
         index.writeText(json.toString())
@@ -76,8 +76,6 @@ class Library(private val ctx: Context) {
             if (ext in threeDs) return threeDs(p, u, name)
             if (ext == "chd") return chd(p, u, name)
             FileInputStream(p.fileDescriptor).channel.let { ch ->
-                if (ext == "nds") return ds(ch, u, name)
-                if (ext == "gba") return gba(ch, u, name)
                 gamecube(ch)?.let { (s, id) -> return Game(s, id, title(name), u, null) }
                 return disc(sectors(ch), u, name)
             }
@@ -116,34 +114,6 @@ class Library(private val ctx: Context) {
             if (h.be(0x18) == 0x5D1C9EA3L) return "wii" to id
         }
         return null
-    }
-
-    /** Changed copies of a DS or GBA game share its code, so the file name is part of the ID. */
-    private fun cartridge(code: String, name: String) = "$code-%08x".format(name.hashCode())
-
-    private fun ds(ch: FileChannel, u: Uri, name: String): Game? {
-        val h = ch.at(0, 0x200)
-        if (h[0x15C].toInt() != 0x56 || h[0x15D].toInt() and 255 != 0xCF) return null       // checksum of the logo
-        val id = cartridge(String(h, 12, 4, Charsets.ISO_8859_1).filter { it in 'A'..'Z' || it in '0'..'9' }, name)
-        val b = ch.at(h.le(0x68), 0x240)
-        val px = IntArray(32 * 32) { i ->
-            val x = i % 32; val y = i / 32
-            val at = (y / 8 * 4 + x / 8) * 64 + y % 8 * 8 + x % 8
-            val c = b[0x20 + at / 2].toInt() shr (at % 2 * 4) and 15
-            val v = (b[0x220 + c * 2].toInt() and 255) or (b[0x221 + c * 2].toInt() and 255 shl 8)
-            fun five(s: Int) = (v shr s and 31) * 255 / 31
-            if (c == 0) 0 else (255 shl 24) or (five(0) shl 16) or (five(5) shl 8) or five(10)
-        }
-        val icon = if (h.le(0x68) == 0L || px.all { it == 0 }) null else File(icons, "$id.png").also { f ->
-            f.outputStream().use { Bitmap.createBitmap(px, 32, 32, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-        return Game("nds", id, title(name), u, icon)
-    }
-
-    private fun gba(ch: FileChannel, u: Uri, name: String): Game? {
-        val h = ch.at(0, 0xC0)
-        if (h[0xB2].toInt() and 255 != 0x96) return null
-        return Game("gba", cartridge(String(h, 0xAC, 4, Charsets.ISO_8859_1).filter { it in 'A'..'Z' || it in '0'..'9' }, name), title(name), u, null)
     }
 
     private fun chd(p: ParcelFileDescriptor, u: Uri, name: String): Game? {
